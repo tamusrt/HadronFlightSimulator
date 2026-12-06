@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hadron Flight Simulator</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1l3 9H5z%22 fill=%22%23ffb347%22/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="viewport"></div>
+
+    <div id="hud" class="hidden">
+      <!-- Status strip -->
+      <div id="status" class="panel">
+        <div id="mode-seg" class="seg live" role="radiogroup" aria-label="Flight mode">
+          <button data-mode="assist" title="Assist: stick sets tilt with attitude hold; throttle keys set climb rate, altitude held when released">Assist</button>
+          <button data-mode="angle" title="Angle: stick sets tilt with attitude hold; you fly the throttle">Angle</button>
+          <button data-mode="acro" title="Acro: stick sets rotation rate, centred stick holds the current attitude; you fly the throttle">Acro</button>
+          <button data-mode="direct" title="Direct: no stabilization, stick commands RCS torque">Direct</button>
+        </div>
+        <span id="st-engine" class="badge off">ENGINE SAFE</span>
+        <span id="st-flight" class="badge">ON PAD</span>
+        <span id="st-met" class="mono">T+ 00:00.0</span>
+        <span id="st-paused" class="badge idle hidden">PAUSED</span>
+      </div>
+
+      <!-- Flight data -->
+      <div id="flight" class="panel">
+        <div class="title">Flight</div>
+        <div class="row big"><span>ALT</span><b id="fd-alt">0.00</b><i>m</i></div>
+        <div class="row big"><span>V/S</span><b id="fd-vs">0.00</b><i>m/s</i></div>
+        <div class="row"><span>H-SPD</span><b id="fd-hs">0.00</b><i>m/s</i></div>
+        <div class="row"><span>TILT</span><b id="fd-tilt">0.0</b><i>°</i></div>
+        <div class="row"><span>HDG</span><b id="fd-hdg">000</b><i>°</i></div>
+        <div class="row"><span>RATE</span><b id="fd-rate">0.0</b><i>°/s</i></div>
+        <div class="row"><span>ACCEL</span><b id="fd-g">1.00</b><i>g</i></div>
+        <div class="sep"></div>
+        <div class="row"><span>MASS</span><b id="fd-mass">0.0</b><i>kg</i></div>
+        <div class="row"><span>T/W</span><b id="fd-tw">0.00</b><i></i></div>
+        <div class="row"><span id="fd-tgt-label">TARGET</span><b id="fd-tgt">0.0</b><i>m</i></div>
+        <div class="row"><span>WIND</span><b id="fd-wind">0</b><i>mph</i></div>
+      </div>
+
+      <!-- Propulsion -->
+      <div id="prop" class="panel">
+        <div class="title">Propulsion</div>
+        <div class="prop-grid">
+          <div class="vbar" title="Main engine: fill = actual thrust, tick = command">
+            <div class="vbar-track"><div id="pr-main" class="vbar-fill"></div><div id="pr-main-cmd" class="vbar-cmd"></div></div>
+            <div class="vbar-label">MAIN<br /><b id="pr-main-pct">0%</b></div>
+          </div>
+          <div class="rcs" title="RCS thrusters (top view, north up): fill = actual thrust">
+            <div class="rcs-cross">
+              <canvas id="pr-rcs" width="132" height="132"></canvas>
+            </div>
+            <div class="vbar-label">RCS</div>
+          </div>
+          <div class="gauges">
+            <div class="gauge"><span>OX/FUEL</span><div class="hbar"><div id="pr-prop" class="hbar-fill"></div></div><b id="pr-prop-pct">100%</b></div>
+            <div class="gauge"><span>GN2</span><div class="hbar"><div id="pr-gn2" class="hbar-fill cyan"></div></div><b id="pr-gn2-pct">100%</b></div>
+            <div class="gauge"><span>BURN</span><b id="pr-burn" class="mono">—</b></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tilt indicator -->
+      <div id="attitude" class="panel">
+        <canvas id="att" width="220" height="220"></canvas>
+        <div class="legend"><i class="dot w"></i>axis <i class="dot c"></i>command <i class="dot g"></i>velocity <i class="dot r"></i>target</div>
+      </div>
+
+      <!-- Strip chart -->
+      <div id="chart" class="panel hidden">
+        <canvas id="chart-canvas" width="1120" height="280"></canvas>
+      </div>
+
+      <div id="toolbar">
+        <div id="map-seg" class="tb-group" role="radiogroup" aria-label="Map">
+          <div class="tb-head">Map</div>
+        </div>
+        <div class="tb-gap"></div>
+        <div id="camera-seg" class="tb-group" role="radiogroup" aria-label="Camera">
+          <div class="tb-head">Camera</div>
+          <button data-camera="chase" title="Drag to orbit, scroll to zoom">Chase</button>
+          <button data-camera="ground" title="Observer beside the pad">Ground</button>
+          <button data-camera="onboard" title="Leg camera">Onboard</button>
+          <button data-camera="fixed" title="First-person camera that turns with the vehicle">Fixed FPV</button>
+          <button data-camera="locked" title="Like Chase, but turns with the vehicle">Locked</button>
+          <button data-camera="overhead" title="Scroll to zoom">Overhead</button>
+        </div>
+        <div class="tb-gap"></div>
+        <button id="btn-chart" title="Strip chart">Chart</button>
+        <button id="btn-trail" title="Trajectory trail">Trail</button>
+        <div class="tb-gap"></div>
+        <button id="btn-controls" title="Keyboard, gamepad and joystick mapping">Controls</button>
+        <button id="btn-settings" title="Settings">Settings</button>
+        <button id="btn-help" title="Help">Help</button>
+        <button id="btn-about" title="About and credits">About</button>
+        <button id="btn-reset" title="Reset the flight">Reset</button>
+      </div>
+
+      <!-- Race timing (race maps) -->
+      <div id="race" class="panel hidden">
+        <div id="race-time" class="mono">00:00.00</div>
+        <div class="race-row mono"><span id="race-gate">GATE 0/0</span><span id="race-best">BEST —</span></div>
+        <div id="race-hint"></div>
+      </div>
+      <div id="countdown" class="hidden"></div>
+
+      <div id="banner" class="hidden"><div id="banner-text"></div><div id="banner-sub"></div></div>
+      <div id="toast"></div>
+    </div>
+
+    <!-- Help -->
+    <div id="help" class="overlay">
+      <div class="card">
+        <h1>Hadron Flight Simulator</h1>
+        <div class="cols">
+          <table id="help-flying"></table>
+          <table id="help-sim"></table>
+        </div>
+        <div class="modes">
+          <div><b>Assist</b>: stick sets tilt; throttle sets climb rate and altitude holds when released. Auto flare and engine cut on landing.</div>
+          <div><b>Angle</b>: stick sets tilt; you fly the throttle.</div>
+          <div><b>Acro</b>: stick sets rotation rate, like an FPV drone; centred holds the current attitude.</div>
+          <div><b>Direct</b>: no stabilization; stick commands RCS torque.</div>
+        </div>
+        <p id="help-mission" class="lead"></p>
+        <button id="help-close" class="primary">Fly</button>
+      </div>
+    </div>
+
+    <!-- About -->
+    <div id="about" class="overlay hidden">
+      <div class="card">
+        <h1>About</h1>
+        <h3>Map data (RELLIS)</h3>
+        <p>
+          Imagery: USDA National Agriculture Imagery Program (NAIP), via
+          <a href="https://www.usgs.gov/the-national-map-data-delivery" target="_blank" rel="noopener">USGS The National Map</a>. Public domain.<br />
+          Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, ODbL.
+        </p>
+        <p class="dim">
+          Trees are detected from the imagery's near-infrared band. Most building heights, and all tree and power-pole heights,
+          are estimates.
+        </p>
+        <h3>Simulation</h3>
+        <p>
+          The vehicle model is a port of the Hadron flight-software plant model: 6-DOF dynamics at 500 Hz, mass properties that
+          change as propellant burns, servo-driven cold-gas RCS, foot contact with friction, and wind with gusts. The main
+          engine does not gimbal; the four RCS thrusters do all attitude control. The flight computer runs at 100 Hz.
+        </p>
+        <p class="dim">Built with three.js. Engine sounds are synthesized in the browser.</p>
+        <button id="about-close" class="primary">Close</button>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div id="settings" class="drawer hidden">
+      <h2>Settings</h2>
+      <h3>Environment</h3>
+      <label>Wind speed <output id="o-wind">10 mph</output><input id="s-wind" type="range" min="0" max="40" step="1" value="10" /></label>
+      <label>Wind toward <output id="o-wdir">N</output><input id="s-wdir" type="range" min="0" max="359" step="1" value="0" /></label>
+      <label>Wind noise σ <output id="o-wnoise">1.5 mph</output><input id="s-wnoise" type="range" min="0" max="10" step="0.5" value="1.5" /></label>
+      <label class="check"><input id="s-gusts" type="checkbox" checked /> Gust schedule (from ignition)</label>
+      <label>Disturbance scale <output id="o-dscale">1×</output><input id="s-dscale" type="range" min="0" max="20" step="0.5" value="1" /></label>
+      <h3>Vehicle <small>(applies on reset)</small></h3>
+      <label>Oxidizer load <output id="o-ox">100%</output><input id="s-ox" type="range" min="10" max="100" step="5" value="100" /></label>
+      <label class="check"><input id="s-servo" type="checkbox" checked /> Nonlinear RCS servo model</label>
+      <label class="check"><input id="s-proplimits" type="checkbox" checked /> Engine/RCS stop when propellant runs out</label>
+      <h3>Flight computer</h3>
+      <label>Max tilt <output id="o-tilt">15°</output><input id="s-tilt" type="range" min="3" max="30" step="1" value="15" /></label>
+      <label class="check"><input id="s-autocut" type="checkbox" checked /> Engine cut at touchdown</label>
+      <h3>Display</h3>
+      <label class="check"><input id="s-trail" type="checkbox" /> Trajectory trail</label>
+      <label class="check"><input id="s-bloom" type="checkbox" checked /> Exhaust bloom</label>
+      <h3>Sound</h3>
+      <label class="check"><input id="s-sound" type="checkbox" checked /> Engine sounds</label>
+      <label>Volume <output id="o-volume">70%</output><input id="s-volume" type="range" min="0" max="100" step="5" value="70" /></label>
+      <button id="settings-close" class="primary">Close</button>
+    </div>
+
+    <!-- Controller mapping (built by src/ui/mapper.js) -->
+    <div id="mapper" class="overlay hidden"></div>
+
+    <div id="loading">Loading Hadron…</div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
