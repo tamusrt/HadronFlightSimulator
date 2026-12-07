@@ -100,6 +100,15 @@ export class World {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** Cap the device pixel ratio (phones at 3x render far more pixels than they show). */
+  setPixelRatioCap(cap) {
+    const r = Math.min(window.devicePixelRatio, cap);
+    if (r === this.renderer.getPixelRatio()) return;
+    this.renderer.setPixelRatio(r);
+    this.composer.setPixelRatio(r);
+    this.resize();
+  }
+
   resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;

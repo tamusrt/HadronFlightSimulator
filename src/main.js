@@ -15,6 +15,8 @@ import { ACTIONS, KEY_AXES, keyLabel, loadKeyboardLayout } from './input/actions
 import { DeviceManager } from './input/devices.js';
 import { InputMapping } from './input/mapping.js';
 import { composePilotInput } from './input/pilot.js';
+import { TouchControls, isTouchDevice } from './input/touch.js';
+import { GyroInput } from './input/gyro.js';
 import { Hud } from './ui/hud.js';
 import { Mapper } from './ui/mapper.js';
 import { EngineSound } from './audio/sound.js';
@@ -40,6 +42,11 @@ const defaultSettings = () => ({
   bloom: true,
   sound: true,
   volume: 70,
+  touch: isTouchDevice(),
+  gyro: false,
+  gyrorange: 25,
+  gyroinvp: false,
+  gyroinvl: false,
 });
 
 class App {
@@ -54,7 +61,17 @@ class App {
     this.mapping = new InputMapping();
     this.hud = new Hud();
     this.sound = new EngineSound();
-    for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => this.sound.unlock(), { capture: true });
+    // iOS only starts audio from touchend / click, not pointerdown.
+    for (const ev of ['pointerdown', 'keydown', 'touchend', 'click']) window.addEventListener(ev, () => this.sound.unlock(), { capture: true });
+    this.touch = new TouchControls(document.getElementById('touch'), (a) => this.touchAction(a));
+    this.gyro = new GyroInput();
+    this.gyro.onStatus = (t) => this.hud.toast(t);
+    this.gyro.onFail = () => {
+      this.settings.gyro = false;
+      document.getElementById('s-gyro').checked = false;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+      this.syncButtons();
+    };
     document.addEventListener('visibilitychange', () => this.sound.setHidden(document.hidden));
     this.kbAxes = { pitch: 0, yaw: 0, roll: 0, climb: 0 };
     this.devAxes = { pitch: 0, yaw: 0, roll: 0, climb: 0, throttle: null };
@@ -190,7 +207,7 @@ class App {
     this.last = now;
     const devices = this.devices.poll();
     const mapped = this.mapping.read(this.devices.byKey, { suppressActions: this.mapper.listening });
-    this.kbAxes = this.keyboard.axes(dtReal);
+    this.kbAxes = sumAxes(this.keyboard.axes(dtReal), this.touch.axes(), this.gyro.axes(dtReal));
     this.devAxes = mapped.axes;
     for (const a of [...this.keyboard.actions(), ...mapped.actions]) this.action(a);
     this.mapper.update(devices, mapped);
@@ -397,8 +414,9 @@ class App {
     const r = this.race;
     if (!r) return '';
     const key = (id, fallback) => this.keyboard.keysFor(id).map(keyLabel)[0] ?? fallback;
-    if (r.state === 'READY') return `${key('engine', 'Engine')} to start the countdown`;
-    if (r.state === 'FINISHED' || r.state === 'DNF') return `${key('reset', 'Reset')} to race again`;
+    const touch = this.settings.touch;
+    if (r.state === 'READY') return `${touch ? 'ENGINE' : key('engine', 'Engine')} to start the countdown`;
+    if (r.state === 'FINISHED' || r.state === 'DNF') return `${touch ? '↺' : key('reset', 'Reset')} to race again`;
     return '';
   }
 
@@ -417,6 +435,7 @@ class App {
   }
 
   resetHint() {
+    if (this.settings.touch) return '↺ (top right) to fly again';
     const k = this.keyboard.keysFor('reset').map(keyLabel);
     return k.length ? `${k.join(' / ')} or Reset to fly again` : 'Reset to fly again';
   }
@@ -430,9 +449,21 @@ class App {
       return a.pos.length || a.neg.length ? `<tr><td>${keys(a.pos)} ${keys(a.neg)}</td><td>${label} (${pos} / ${neg})</td></tr>` : '';
     });
     for (const { id, label } of ACTIONS) if (kb.keysFor(id).length) rows.push(`<tr><td>${keys(kb.keysFor(id))}</td><td>${label}</td></tr>`);
-    document.getElementById('help-flying').innerHTML = `<tr><th colspan="2">Keyboard</th></tr>${rows.join('')}`;
-    document.getElementById('help-sim').innerHTML =
-      '<tr><th colspan="2">On screen</th></tr>' +
+    const touchRows =
+      '<tr><th colspan="2">Touch</th></tr>' +
+      '<tr><td>Left thumb</td><td>Up / down: climb (Assist) or throttle; left / right: roll</td></tr>' +
+      '<tr><td>Right thumb</td><td>Tilt toward / right of the camera</td></tr>' +
+      '<tr><td>TILT</td><td>Steer by tilting the phone; CENTER makes your grip level</td></tr>' +
+      '<tr><td>ENGINE · CAM · II</td><td>Engine on / off, next camera, pause</td></tr>' +
+      '<tr><td>↺ · ☰</td><td>Reset; map, camera and settings menu</td></tr>' +
+      '<tr><td>Middle strip</td><td>Drag to orbit, pinch to zoom (Chase, Locked)</td></tr>';
+    document.getElementById('help-flying').innerHTML = this.settings.touch ? touchRows : `<tr><th colspan="2">Keyboard</th></tr>${rows.join('')}`;
+    document.getElementById('help-sim').innerHTML = this.settings.touch
+      ? '<tr><th colspan="2">On screen</th></tr>' +
+        '<tr><td>Top bar</td><td>Flight mode</td></tr>' +
+        '<tr><td>☰</td><td>Map, camera, controls, settings (Touch section: sticks, tilt sensitivity)</td></tr>' +
+        '<tr><td>Gamepad</td><td>Bluetooth pads work too: press a button, then map it under Controls</td></tr>'
+      : '<tr><th colspan="2">On screen</th></tr>' +
       '<tr><td>Top bar</td><td>Flight mode</td></tr>' +
       '<tr><td>Right bar</td><td>Map, camera, controls, settings</td></tr>' +
       '<tr><td>Mouse</td><td>Orbit and zoom (Chase, Locked, Overhead)</td></tr>' +
@@ -614,6 +645,10 @@ class App {
     document.getElementById('about-close').addEventListener('click', () => this.action('about'));
     click('btn-reset', 'reset');
     click('btn-controls', 'controls');
+    // Touch UI: the toolbar is a menu that closes once something is picked.
+    document.getElementById('toolbar').addEventListener('click', (e) => {
+      if (e.target.closest('button')) this.setMenu(false);
+    });
     const mapSeg = document.getElementById('map-seg');
     for (const m of MAPS) {
       const b = document.createElement('button');
@@ -654,6 +689,7 @@ class App {
       ox: (v) => `${v}%`,
       tilt: (v) => `${v}°`,
       volume: (v) => `${v}%`,
+      gyrorange: (v) => `${v}°`,
     };
     for (const key of Object.keys(defaultSettings())) {
       const input = document.getElementById(`s-${key}`);
@@ -678,6 +714,58 @@ class App {
     this.world.bloom.enabled = this.settings.bloom;
     this.sound.enabled = this.settings.sound;
     this.sound.volume = this.settings.volume / 100;
+    this.applyTouchSettings();
+  }
+
+  applyTouchSettings() {
+    const st = this.settings;
+    const touch = !!st.touch;
+    if (touch !== this.touchUi) {
+      this.touchUi = touch;
+      document.body.classList.toggle('touch-ui', touch);
+      this.touch.setEnabled(touch);
+      this.world.setPixelRatioCap(touch ? 1.5 : 2);
+      this.setMenu(false);
+      this.renderKeyHelp();
+    }
+    Object.assign(this.gyro.opts, { range: st.gyrorange, invertPitch: st.gyroinvp, invertYaw: st.gyroinvl });
+    // Runs inside the tap that changed the setting: iOS asks for permission there.
+    if (st.gyro && !this.gyro.wanted) this.gyro.enable();
+    else if (!st.gyro && this.gyro.wanted) this.gyro.disable();
+  }
+
+  setMenu(open) {
+    this.menuOpen = open;
+    document.getElementById('toolbar').classList.toggle('open', open);
+  }
+
+  /** On-screen buttons (touch UI). */
+  touchAction(a) {
+    switch (a) {
+      case 'engine':
+      case 'camera':
+      case 'pause':
+      case 'reset':
+        this.action(a);
+        break;
+      case 'menu':
+        this.setMenu(!this.menuOpen);
+        break;
+      case 'recenter':
+        this.gyro.recenter();
+        this.hud.toast('TILT CENTERED');
+        break;
+      case 'gyro':
+        this.settings.gyro = !this.settings.gyro;
+        document.getElementById('s-gyro').checked = this.settings.gyro;
+        this.applySettings();
+        if (this.settings.gyro) this.hud.toast('TILT ON: HOLD LEVEL, TAP CENTER');
+        break;
+      case 'fullscreen':
+        toggleFullscreen();
+        break;
+    }
+    this.syncButtons();
   }
 
   syncButtons() {
@@ -689,6 +777,7 @@ class App {
     document.getElementById('btn-about').classList.toggle('on', !!this.aboutOpen);
     document.getElementById('btn-settings').classList.toggle('on', !document.getElementById('settings').classList.contains('hidden'));
     document.getElementById('btn-controls').classList.toggle('on', this.mapper.isOpen);
+    this.touch?.sync({ engineOn: this.fc.engineOn, gyroOn: this.gyro.enabled, paused: this.paused, menuOpen: this.menuOpen });
   }
 }
 
@@ -703,6 +792,26 @@ function loadSettings() {
   } catch {
     return {};
   }
+}
+
+/** Add pilot axes from several sources (keyboard, touch sticks, tilt). */
+function sumAxes(...list) {
+  const out = { pitch: 0, yaw: 0, roll: 0, climb: 0 };
+  for (const a of list) for (const k in out) out[k] += a[k] ?? 0;
+  return out;
+}
+
+function toggleFullscreen() {
+  const d = document;
+  const el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) {
+    (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(d);
+    return;
+  }
+  const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+  Promise.resolve(req?.call(el, { navigationUI: 'hide' }))
+    .then(() => screen.orientation?.lock?.('landscape'))
+    .catch(() => {});
 }
 
 function escapeHtml(t) {

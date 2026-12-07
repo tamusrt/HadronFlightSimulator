@@ -320,4 +320,71 @@ test('acro: tracks commanded rate, holds attitude when centred', () => {
   near(sim.state.w[0], -fc.cfg.acroRollRateDeg * Math.PI / 180, 0.15, 'roll rate');
 });
 
+// ---------------------------------------------------------------- touch sticks and phone tilt
+const { stickValue, STICK_RADIUS } = await import('../src/input/touch.js');
+const { deviceUp, toScreen, screenDown, tiltAxes } = await import('../src/input/gyro.js');
+
+test('touch stick: deadzone, full throw clamps to the circle, screen-down is negative', () => {
+  assert.deepEqual(stickValue(2, -2), { x: 0, y: 0 });
+  const up = stickValue(0, -STICK_RADIUS * 2, { expo: 0 });
+  near(up.x, 0);
+  near(up.y, 1);
+  const diag = stickValue(STICK_RADIUS, STICK_RADIUS, { expo: 0 });
+  near(Math.hypot(diag.x, diag.y), 1, 1e-12, 'diagonal clamped');
+  assert.ok(diag.x > 0 && diag.y < 0);
+  const half = stickValue(STICK_RADIUS / 2, 0, { deadzone: 0, expo: 0.5 });
+  near(half.x, 0.5 * 0.5 + 0.5 * 0.125, 1e-12, 'expo');
+});
+
+test('gyro: device up vector from beta / gamma', () => {
+  const v = (a, b) => a.forEach((x, i) => near(x, b[i], 1e-12));
+  v(deviceUp(0, 0), [0, 0, 1]); // flat, screen up
+  v(deviceUp(90, 0), [0, 1, 0]); // portrait upright
+  v(deviceUp(0, 90), [-1, 0, 0]); // gamma +90: right edge down
+  // Landscape with the top edge to the left (angle 90) stood upright has its
+  // right edge up (gamma -90); down must come out down the screen.
+  v(toScreen([-1, 0, 0], 90), [0, -1, 0]);
+  v(screenDown(0, -90, 90), [0, -1, 0]);
+  v(screenDown(0, 90, 270), [0, -1, 0]);
+});
+
+test('gyro: tilt axes relative to the neutral grip, in portrait and both landscapes', () => {
+  const deg = Math.PI / 180;
+  // Down vector for a grip `back` degrees from upright (screen tipped up) and `right` degrees right edge low.
+  const grip = (back, right) => {
+    const b = back * deg;
+    const r = right * deg;
+    return [Math.sin(r), -Math.cos(r) * Math.cos(b), -Math.cos(r) * Math.sin(b)];
+  };
+  const neutral = grip(40, 0);
+  const opts = { range: 20, deadzone: 0 };
+  let a = tiltAxes(grip(50, 0), neutral, opts);
+  near(a.pitch, 0.5, 1e-9, 'top away = forward');
+  near(a.yaw, 0, 1e-9);
+  a = tiltAxes(grip(40, -10), neutral, opts);
+  near(a.yaw, -0.5, 1e-9, 'left edge low = left');
+  a = tiltAxes(grip(0, 0), neutral, opts);
+  near(a.pitch, -1, 1e-9, 'clamped');
+  assert.equal(tiltAxes(grip(41, 1), neutral, { range: 20, deadzone: 1.5 }).pitch, 0, 'deadzone');
+  near(tiltAxes(grip(50, 0), neutral, { ...opts, invertPitch: true }).pitch, -0.5);
+  // The same physical motion through the event path in each screen rotation:
+  // phone held 40° back from upright, then tipped 10° further (top away).
+  for (const angle of [0, 90, 270]) {
+    // Device orientation for "screen tipped back by t" in this rotation: rotate
+    // the screen-frame up vector back into device axes and solve beta / gamma.
+    const toDevice = (s) => toScreen(s, -angle);
+    const euler = (up) => {
+      const beta = Math.asin(Math.max(-1, Math.min(1, up[1]))) / deg;
+      const gamma = Math.atan2(-up[0], up[2]) / deg;
+      return [beta, gamma];
+    };
+    const upFor = (back, right) => toDevice(grip(back, right).map((x) => -x));
+    const n = screenDown(...euler(upFor(40, 0)), angle);
+    const f = screenDown(...euler(upFor(50, 0)), angle);
+    const r = screenDown(...euler(upFor(40, 10)), angle);
+    near(tiltAxes(f, n, opts).pitch, 0.5, 1e-9, `forward @${angle}`);
+    near(tiltAxes(r, n, opts).yaw, 0.5, 1e-9, `right @${angle}`);
+  }
+});
+
 console.log(`${passed} passed`);

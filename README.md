@@ -47,6 +47,36 @@ engine*, *Next flight mode* and *Next camera* can be bound too, but have no
 key by default. Bindings use physical key positions, so they stay in place on
 AZERTY and other layouts. The keymap is saved in localStorage.
 
+## Phones and tablets
+
+On a touch device the sim turns on touch controls (**Settings → Touch →
+On-screen sticks**; you can also switch them on or off there by hand). The
+HUD shrinks, and the right-hand bar moves into the **☰** menu.
+
+- **Two floating thumbsticks.** A stick is centred wherever your thumb lands
+  in its half of the screen and springs back when you let go. **Left thumb**:
+  up/down is the climb rate in Assist, or the throttle rate in Angle, Acro and
+  Direct; left/right is roll. **Right thumb**: tilt toward / right of the
+  camera, the same as `W` `A` `S` `D`.
+- **Buttons.** ENGINE (shows CUT while the engine is lit), CAM, II (pause),
+  ↺ (reset), ⛶ (full screen; Android also locks landscape), ☰ (menu).
+- **The middle strip** between the sticks stays with the camera: drag there to
+  orbit, pinch to zoom (Chase, Locked).
+- **TILT: steer with the phone.** Tilting the phone leans the vehicle, like
+  the right stick: tip the top of the screen away from you to go forward, or
+  drop the right edge to go right. The grip you hold when you turn it on is
+  level. Tap **CENTER** to make your current grip level. It uses only the
+  direction of gravity, not the compass, so it does not drift. It flies best
+  in Assist or Angle. Full deflection is 25° of tilt by default; change
+  *Tilt for full stick* in Settings. There are invert options if an axis
+  feels backwards. The right stick still works on top of tilt.
+- iOS asks for permission to use motion sensors the first time you tap TILT.
+  Motion sensors need HTTPS. The GitHub Pages build is HTTPS, but a phone
+  opening `npm run dev` over the LAN is not, so use `npm run build` with an
+  HTTPS host, or a tunnel, to test tilt.
+- On touch devices the renderer caps the pixel ratio at 1.5, because phones
+  run at 3× and would otherwise draw far more pixels than they show.
+
 ## Maps
 
 - **RELLIS** (default): the real test site, rebuilt from public data.
@@ -205,11 +235,13 @@ src/input/
   hid.js              Generic HID joystick decoding from the report descriptor
   mapping.js          Bindings, curves, persistence, bind detection
   pilot.js            Keyboard + controller axes -> flight-computer input
+  touch.js            On-screen thumbsticks and buttons (phones, tablets)
+  gyro.js             Phone tilt (deviceorientation) -> pitch / yaw
 src/ui/              HUD and the Controls card (controllers + keyboard)
 src/audio/sound.js   Synthesized engine and RCS sounds
 tools/reference/     C++ reference harness + validator
 tools/headless-hop.mjs  Full-stack scripted hop in Node (npm run hop), with tools/autopilot.mjs
-tools/test-input.mjs    Keyboard and controller pipeline tests (npm test)
+tools/test-input.mjs    Keyboard, controller, touch-stick and tilt tests (npm test)
 tools/test-race.mjs     Race, collision and course tests (npm test)
 tools/race-bot.mjs      Flies the race course headless (npm run race)
 tools/test-airfield.mjs Airfield data, obstacles and clear pad tests (npm test)
