@@ -675,6 +675,10 @@ class App {
       });
     }
     document.getElementById('help-close').addEventListener('click', () => this.setHelp(false));
+    // Phones: the card can be taller than the screen; a tap beside it also flies.
+    document.getElementById('help').addEventListener('click', (e) => {
+      if (this.settings.touch && e.target.id === 'help') this.setHelp(false);
+    });
     document.getElementById('settings-close').addEventListener('click', () => document.getElementById('settings').classList.add('hidden'));
 
     const compass = (deg) => {

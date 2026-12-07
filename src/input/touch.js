@@ -105,15 +105,37 @@ export class TouchControls {
     this.left = new Stick(left, 'THROTTLE · ROLL');
     this.right = new Stick(right, 'TILT');
 
+    // Flight buttons fire on pointerup: iOS sends no click for a tap while
+    // another finger is down (a thumb on a stick). TILT and full screen fire
+    // on click, the only events iOS accepts for a permission prompt or full
+    // screen; they are pressed with the sticks idle.
+    const CLICK_ONLY = new Set(['gyro', 'fullscreen']);
     const btn = (parent, id, text, title) => {
       const b = el('button', `tc-btn tc-${id}`, parent, text);
       b.title = title;
       b.dataset.action = id;
-      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      let down = null;
+      const lift = () => {
+        down = null;
+        b.classList.remove('pressed');
+      };
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        down = e.pointerId;
+        b.classList.add('pressed');
+      });
+      b.addEventListener('pointerup', (e) => {
+        if (e.pointerId !== down) return;
+        lift();
+        if (!CLICK_ONLY.has(id)) onAction(id);
+      });
+      b.addEventListener('pointercancel', lift);
+      b.addEventListener('pointerleave', lift);
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         b.blur();
-        onAction(id);
+        // detail 0: keyboard activation, which sends no pointer events.
+        if (CLICK_ONLY.has(id) || e.detail === 0) onAction(id);
       });
       return b;
     };

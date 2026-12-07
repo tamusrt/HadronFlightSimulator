@@ -264,7 +264,7 @@ button.ghost { background: none; }
   border-radius: 12px; width: 60px; height: 44px; padding: 0; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   touch-action: manipulation; cursor: pointer;
 }
-.tc-btn:active { background: rgba(60, 74, 90, 0.85); }
+.tc-btn:active, .tc-btn.pressed { background: rgba(60, 74, 90, 0.85); }
 .tc-btn.on { border-color: var(--cyan); color: var(--cyan); background: rgba(121, 223, 255, 0.18); }
 .tc-btn.tc-engine { height: 60px; border-radius: 30px; width: 60px; font-size: 10px; border-color: rgba(255, 179, 71, 0.6); color: var(--accent); }
 .tc-btn.tc-engine.on { border-color: var(--bad); color: #ffb0a8; background: rgba(255, 91, 77, 0.25); }

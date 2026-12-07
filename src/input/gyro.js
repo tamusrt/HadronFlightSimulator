@@ -116,29 +116,40 @@ export class GyroInput {
    * only place permission can be asked. Resolves to true once listening.
    */
   async enable() {
+    // Wanted from now on, so a second call while the prompt is open is a no-op.
+    if (this.asking) return false;
+    this.wanted = true;
     if (!GyroInput.supported) {
+      this.wanted = false;
       this.onStatus?.('NO TILT SENSOR');
       this.onFail?.();
       return false;
     }
     if (GyroInput.needsPermission) {
       let state;
+      this.asking = true;
       try {
         state = await DeviceOrientationEvent.requestPermission();
       } catch {
         state = 'needs-gesture';
+      } finally {
+        this.asking = false;
       }
+      if (!this.wanted) return false; // turned off while the prompt was open
       if (state === 'needs-gesture') {
         // Not called from a tap (e.g. restored on load): ask on the next one.
-        this.onStatus?.('TAP TO ALLOW TILT');
-        const once = () => {
-          window.removeEventListener('touchend', once, true);
-          window.removeEventListener('click', once, true);
-          if (this.wanted) this.enable();
-        };
-        this.wanted = true;
-        window.addEventListener('touchend', once, true);
-        window.addEventListener('click', once, true);
+        if (!this.waitingForTap) {
+          this.onStatus?.('TAP TO ALLOW TILT');
+          const once = () => {
+            window.removeEventListener('touchend', once, true);
+            window.removeEventListener('click', once, true);
+            this.waitingForTap = false;
+            if (this.wanted && !this.enabled) this.enable();
+          };
+          this.waitingForTap = true;
+          window.addEventListener('touchend', once, true);
+          window.addEventListener('click', once, true);
+        }
         return false;
       }
       if (state !== 'granted') {
@@ -150,7 +161,6 @@ export class GyroInput {
     }
     if (!this.enabled) window.addEventListener('deviceorientation', this.handler);
     this.enabled = true;
-    this.wanted = true;
     this.recenter();
     this.lastEvent = performance.now();
     clearTimeout(this.watchdog);
@@ -164,6 +174,7 @@ export class GyroInput {
   }
 
   disable() {
+    clearTimeout(this.watchdog);
     this.wanted = false;
     this.enabled = false;
     window.removeEventListener('deviceorientation', this.handler);
